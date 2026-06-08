@@ -58,6 +58,9 @@ export const staffCreateShipment = (data) => api.post('/staff/shipment/create', 
 
 export const staffGenerateTrackingId = ()           => api.get('/staff/tracking/generate');
 
+export const staffGetBranchShipments = () =>
+  api.get('/staff/branch-shipments');
+
 // Admin
 export const adminLogin          = (data)   => api.post('/admin/login', data);
 export const adminGetDashboard   = ()       => api.get('/admin/dashboard');
@@ -68,5 +71,8 @@ export const adminCreateStaff    = (data)   => api.post('/admin/staff', data);
 export const adminToggleStaff    = (id)     => api.put(`/admin/staff/${id}/toggle`);
 export const adminUpdateStaff    = (id, data) => api.put(`/admin/staff/${id}`, data);
 export const adminDeleteStaff    = (id)     => api.delete(`/admin/staff/${id}`);
+
+
+
 
 export default api;

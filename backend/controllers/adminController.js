@@ -193,7 +193,7 @@ const getAllStaff = async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`
-      SELECT StaffID, StaffCode, Name, Email, Phone, Department, IsActive, CreatedAt
+      SELECT StaffID, StaffCode, Name, Email, Phone, Department, location, IsActive, CreatedAt
       FROM Staff ORDER BY CreatedAt DESC
     `);
     return res.status(200).json({ success: true, data: result.recordset });
@@ -204,7 +204,7 @@ const getAllStaff = async (req, res) => {
 
 // POST /api/admin/staff
 const createStaff = async (req, res) => {
-  const { name, email, password, phone, department } = req.body;
+  const { name, email, password, phone, department, location } = req.body;
   const adminId = req.user.id;
 
   if (!name || !email || !password)
@@ -231,9 +231,10 @@ const createStaff = async (req, res) => {
       .input('phone',      sql.NVarChar, phone || '')
       .input('department', sql.NVarChar, department || '')
       .input('adminId',    sql.Int,      adminId)
+      .input('location', sql.NVarChar, location || '')
       .query(`
-        INSERT INTO Staff (StaffCode, Name, Email, Password, Phone, Department, CreatedBy)
-        VALUES (@staffCode, @name, @email, @password, @phone, @department, @adminId)
+        INSERT INTO Staff (StaffCode, Name, Email, Password, Phone, Department, location, CreatedBy)
+        VALUES (@staffCode, @name, @email, @password, @phone, @department, @location, @adminId)
       `);
 
     return res.status(201).json({ success: true, message: 'Staff created successfully.', staffCode });
@@ -246,7 +247,7 @@ const createStaff = async (req, res) => {
 // PUT /api/admin/staff/:id  - Edit staff details
 const updateStaff = async (req, res) => {
   const { id } = req.params;
-  const { name, email, phone, department, password } = req.body;
+  const { name, email, phone, department, password, location } = req.body;
 
   try {
     const pool = getPool();
@@ -276,6 +277,7 @@ const updateStaff = async (req, res) => {
     if (email)      { setClauses.push('Email = @email');           request.input('email',      sql.NVarChar, email.trim().toLowerCase()); }
     if (phone)      { setClauses.push('Phone = @phone');           request.input('phone',      sql.NVarChar, phone); }
     if (department) { setClauses.push('Department = @department'); request.input('department', sql.NVarChar, department); }
+    if (location) { setClauses.push('location = @location'); request.input('location', sql.NVarChar, location); }
     if (password) {
       const hashed = await bcrypt.hash(password, 10);
       setClauses.push('Password = @password');

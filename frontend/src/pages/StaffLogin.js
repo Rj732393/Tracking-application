@@ -28,8 +28,8 @@ export default function StaffLogin() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #F0FDF4 0%, #DCFCE7 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div className="card" style={{ width: '100%', maxWidth: 400 }}>
+    <div style={{minHeight: '100vh', backgroundImage:"linear-gradient(rgba(0,0,0,0.45), rgba(0,0,0,0.45)), url('/staff-bg.png')", backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '150px' }}>
+      <div  className="card" style={{ width: '100%', maxWidth: 400, background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(10px)', border: '1px solid rgba(255,255,255,0.2)' }}>
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
           <div style={{ background: '#16A34A', borderRadius: 12, padding: 12, display: 'inline-block', marginBottom: 16 }}>
             <Lock size={24} color="white" />

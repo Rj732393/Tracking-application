@@ -160,8 +160,8 @@ const StaffView = () => {
   const [loading, setLoading]     = useState(true);
   const [showForm, setShowForm]   = useState(false);
   const [editingStaff, setEditingStaff] = useState(null); // staff object being edited
-  const [form, setForm] = useState({ name: '', email: '', password: '', phone: '', department: '' });
-  const [editForm, setEditForm]   = useState({ name: '', email: '', phone: '', department: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', phone: '', department: '', location: '' });
+  const [editForm, setEditForm]   = useState({ name: '', email: '', phone: '', department: '', password: '', location: ''  });
   const [submitting, setSubmitting] = useState(false);
 
   const fetchStaff = async () => {
@@ -178,7 +178,7 @@ const StaffView = () => {
       const res = await adminCreateStaff(form);
       toast.success(`Staff created! Code: ${res.data.staffCode}`);
       setShowForm(false);
-      setForm({ name: '', email: '', password: '', phone: '', department: '' });
+      setForm({ name: '', email: '', password: '', phone: '', department: '', location: ''  });
       fetchStaff();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to create.'); }
     finally { setSubmitting(false); }
@@ -187,7 +187,7 @@ const StaffView = () => {
   // Open edit modal
   const openEdit = (s) => {
     setEditingStaff(s);
-    setEditForm({ name: s.Name, email: s.Email, phone: s.Phone || '', department: s.Department || '', password: '' });
+    setEditForm({ name: s.Name, email: s.Email, phone: s.Phone || '', department: s.Department || '', password: '', location: s.location || ''  });
   };
 
   const handleUpdate = async (e) => {

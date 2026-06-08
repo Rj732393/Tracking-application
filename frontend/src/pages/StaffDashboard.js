@@ -1,14 +1,14 @@
 // src/pages/StaffDashboard.js
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   staffGetShipment, staffUpdateStatus,
   staffCheckTrackingId, staffGenerateTrackingId, staffCreateShipment,
+  staffGetBranchShipments,
 } from '../utils/api';
-import { Search, LogOut, Package, RefreshCw, Tag, Copy, CheckCircle, XCircle, Zap, Plus } from 'lucide-react';
+import { Search, LogOut, Package, RefreshCw, Copy, CheckCircle, XCircle, Zap, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
-
 const STATUS_OPTIONS = [
   'Shipment Received', 'In Transit', 'Out for Delivery',
   'Delivered', 'Failed Delivery', 'Returned',
@@ -345,7 +345,18 @@ function SearchPanel() {
                     <div className="timeline-content">
                       <p className="timeline-title">{log.Status}</p>
                       {log.Remarks && <p style={{ fontSize: 13, color: '#6B7280' }}>{log.Remarks}</p>}
-                      <p className="timeline-time">{new Date(log.UpdatedAt).toLocaleString('en-IN')}</p>
+                      <p className="timeline-time">
+                        {new Date(log.UpdatedAt).toLocaleString('en-IN', {
+                          timeZone: 'Asia/Kolkata',
+                          day: 'numeric',
+                          month: 'numeric',
+                          year: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                          second: '2-digit',
+                          hour12: true
+                        })}
+                      </p>
                     </div>
                   </div>
                 ))}
@@ -363,6 +374,20 @@ export default function StaffDashboard() {
   const { staff, logoutStaff } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('search');
+  const [staffLocation, setStaffLocation] = useState('');
+  const [branchShipments, setBranchShipments] = useState([]);
+
+  useEffect(() => {
+    const fetchBranchData = async () => {
+        try {
+          const shipRes = await staffGetBranchShipments();
+          setBranchShipments(shipRes.data.data);
+        } catch (err) {
+          console.error('Branch shipments fetch failed:', err);
+        }
+      };
+      fetchBranchData();
+    }, []);
 
   const handleLogout = () => {
     logoutStaff();
@@ -373,7 +398,6 @@ export default function StaffDashboard() {
   const tabs = [
     { key: 'search',  label: 'Search Shipment',    icon: <Search size={15} />,  color: '#16A34A' },
     { key: 'create',  label: 'Create Shipment',     icon: <Plus size={15} />,    color: '#16A34A' },
-    { key: 'generate',label: 'Generate Tracking ID',icon: <Tag size={15} />,     color: '#2563EB' },
   ];
 
   return (
@@ -387,6 +411,15 @@ export default function StaffDashboard() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <span style={{ fontSize: 14, color: '#374151', fontWeight: 600 }}>👤 {staff?.name}</span>
+          {staffLocation && (
+              <span style={{
+                background: '#DBEAFE', color: '#1D4ED8',
+                borderRadius: 6, padding: '2px 10px',
+                fontSize: 12, fontWeight: 700
+              }}>
+                📍 {staffLocation}
+              </span>
+            )}
           <button onClick={handleLogout} className="btn btn-outline btn-sm" style={{ color: '#EF4444', borderColor: '#EF4444' }}>
             <LogOut size={14} /> Logout
           </button>
@@ -409,7 +442,38 @@ export default function StaffDashboard() {
 
         {activeTab === 'search'   && <SearchPanel />}
         {activeTab === 'create'   && <CreateShipmentPanel />}
-        {activeTab === 'generate' && <GenerateIdPanel />}
+        
+
+          {branchShipments.length > 0 && (
+            <div className="card" style={{ marginTop: 24 }}>
+              <h3 style={{ fontWeight: 800, fontSize: 18, marginBottom: 16 }}>
+                📍 {staffLocation} — Branch Shipments
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {branchShipments.map((s) => (
+                  <div key={s.TrackingID} style={{
+                    background: '#F9FAFB', borderRadius: 10,
+                    padding: '12px 16px', display: 'flex',
+                    justifyContent: 'space-between', alignItems: 'center'
+                  }}>
+                    <div>
+                      <p style={{ fontFamily: 'monospace', fontWeight: 800,
+                                  fontSize: 15, color: '#2563EB', margin: 0 }}>
+                        {s.TrackingID}
+                      </p>
+                      <p style={{ fontSize: 13, color: '#6B7280', margin: 0 }}>
+                        {s.ReceiverName} — {s.ReceiverAddress}
+                      </p>
+                    </div>
+                    <span className={`badge ${badgeClass(s.Status)}`}>
+                      {s.Status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
       </div>
     </div>
   );

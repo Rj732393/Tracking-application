@@ -267,7 +267,7 @@ const staffLogout = (req, res) => {
 const createShipmentByStaff = async (req, res) => {
   const {
     trackingId, senderName, senderPhone, senderAddress,
-    receiverName, receiverPhone, receiverAddress, weight, description,
+    receiverName, receiverPhone, receiverAddress, weight, description, branch,
   } = req.body;
   const staffId = req.user.id;
 
@@ -316,15 +316,16 @@ const createShipmentByStaff = async (req, res) => {
       .input('weight',          sql.Decimal(10, 2), parseFloat(weight) || 0)
       .input('description',     sql.NVarChar,      description || '')
       .input('staffId',         sql.Int,           staffId)
+      .input('branch', sql.NVarChar, branch || '')
       .query(`
         INSERT INTO Shipments
           (TrackingID, SenderName, SenderPhone, SenderAddress,
            ReceiverName, ReceiverPhone, ReceiverAddress,
-           Weight, Description, Status, AssignedStaff)
+           Weight, Description, Status, AssignedStaff, Branch)
         VALUES
           (@trackingId, @senderName, @senderPhone, @senderAddress,
            @receiverName, @receiverPhone, @receiverAddress,
-           @weight, @description, 'Shipment Received', @staffId)
+           @weight, @description, 'Shipment Received', @staffId, @branch)
       `);
 
     // Get new ShipmentID
@@ -353,6 +354,53 @@ const createShipmentByStaff = async (req, res) => {
   }
 };
 
+// ── NEW: Staff ki location save karo ──
+const updateStaffLocation = async (req, res) => {
+  const { location } = req.body;
+  if (!location) return res.status(400).json({ success: false, message: 'Location required.' });
+
+  try {
+    const pool = getPool();
+    await pool.request()
+      .input('location', sql.NVarChar, location)
+      .input('staffId', sql.Int, req.user.id)
+      .query('UPDATE Staff SET location = @location WHERE StaffID = @staffId');
+
+    return res.status(200).json({ success: true, message: 'Location saved.' });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// ── NEW: Branch ke saare shipments lao ──
+const getBranchShipments = async (req, res) => {
+  try {
+    const pool = getPool();
+
+    // Pehle staff ki location lo
+    const staffResult = await pool.request()
+      .input('staffId', sql.Int, req.user.id)
+      .query('SELECT Location FROM Staff WHERE StaffID = @staffId');
+
+    const location = staffResult.recordset[0]?.location;
+    if (!location) return res.status(200).json({ success: true, data: [] });
+
+    // Us location ke shipments lao
+    const result = await pool.request()
+      .input('branch', sql.NVarChar, location)
+      .query(`
+        SELECT TOP 20 TrackingID, ReceiverName, ReceiverAddress, Status, CreatedAt
+        FROM Shipments
+        WHERE Branch = @branch
+        ORDER BY CreatedAt DESC
+      `);
+
+    return res.status(200).json({ success: true, data: result.recordset });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
 module.exports = {
   createShipmentByStaff,
   staffLogin,
@@ -361,4 +409,6 @@ module.exports = {
   checkTrackingId,
   generateTrackingId,
   staffLogout,
+  updateStaffLocation,
+  getBranchShipments,
 };

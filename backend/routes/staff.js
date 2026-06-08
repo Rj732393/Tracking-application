@@ -9,8 +9,10 @@ const {
   updateShipmentStatus,
   checkTrackingId,
   generateTrackingId,
-  createShipmentByStaff,        // ← YEH ADD KARO
+  createShipmentByStaff,       
   staffLogout,
+  updateStaffLocation,
+  getBranchShipments,
 } = require('../controllers/staffController');
 
 // Public Route
@@ -26,5 +28,11 @@ router.post('/logout', verifyStaff, staffLogout);
 // Tracking ID Routes
 router.post('/tracking/check', verifyStaff, checkTrackingId);
 router.get('/tracking/generate', verifyStaff, generateTrackingId);
+
+
+// Location Routes
+router.put('/update-location',    verifyStaff, updateStaffLocation);
+router.get('/branch-shipments',   verifyStaff, getBranchShipments);
+
 
 module.exports = router;
