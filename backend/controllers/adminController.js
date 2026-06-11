@@ -53,13 +53,13 @@ const getDashboard = async (req, res) => {
         SUM(CASE WHEN Status = 'Shipment Received' THEN 1 ELSE 0 END) AS Received,
         SUM(CASE WHEN Status = 'Failed Delivery' THEN 1 ELSE 0 END) AS Failed,
         SUM(CASE WHEN Status = 'Returned' THEN 1 ELSE 0 END) AS Returned
-      FROM Shipments
+      FROM Shipments WHERE IsArchived = 0
     `);
     const staffCountResult = await pool.request()
       .query('SELECT COUNT(*) AS TotalStaff FROM Staff WHERE IsActive = 1');
     const recentResult = await pool.request().query(`
       SELECT TOP 5 TrackingID, ReceiverName, Status, CreatedAt
-      FROM Shipments ORDER BY CreatedAt DESC
+      FROM Shipments WHERE IsArchived = 0 ORDER BY CreatedAt DESC
     `);
 
     return res.status(200).json({
@@ -83,7 +83,7 @@ const getAllShipments = async (req, res) => {
 
   try {
     const pool = getPool();
-    let whereClause = 'WHERE 1=1';
+    let whereClause = 'WHERE s.IsArchived = 0';
     const request = pool.request()
       .input('limit', sql.Int, parseInt(limit))
       .input('offset', sql.Int, offset);
@@ -94,7 +94,17 @@ const getAllShipments = async (req, res) => {
     const result = await request.query(`
       SELECT s.ShipmentID, s.TrackingID, s.SenderName, s.ReceiverName,
              s.ReceiverAddress, s.Status, s.Weight, s.CreatedAt,
-             st.Name AS AssignedStaffName
+             st.Name AS AssignedStaffName,
+             (SELECT TOP 1 sf.Name
+              FROM ShipmentLogs sl
+              LEFT JOIN Staff sf ON sl.UpdatedBy = sf.StaffID
+              WHERE sl.ShipmentID = s.ShipmentID
+              AND sl.UpdatedByRole = 'staff'
+              ORDER BY sl.UpdatedAt DESC) AS LastUpdatedByStaff,
+             (SELECT TOP 1 sl.UpdatedAt
+              FROM ShipmentLogs sl
+              WHERE sl.ShipmentID = s.ShipmentID
+              ORDER BY sl.UpdatedAt DESC) AS LastUpdatedAt
       FROM Shipments s
       LEFT JOIN Staff st ON s.AssignedStaff = st.StaffID
       ${whereClause}
@@ -113,8 +123,149 @@ const getAllShipments = async (req, res) => {
   }
 };
 
+// GET /api/admin/shipments/archived — Archived shipments list
+const getArchivedShipments = async (req, res) => {
+  const { page = 1, limit = 10, search } = req.query;
+  const offset = (parseInt(page) - 1) * parseInt(limit);
+
+  try {
+    const pool = getPool();
+    let whereClause = 'WHERE s.IsArchived = 1';
+    const request = pool.request()
+      .input('limit', sql.Int, parseInt(limit))
+      .input('offset', sql.Int, offset);
+
+    if (search) {
+      whereClause += ' AND (s.TrackingID LIKE @search OR s.ReceiverName LIKE @search)';
+      request.input('search', sql.NVarChar, `%${search}%`);
+    }
+
+    const result = await request.query(`
+      SELECT s.ShipmentID, s.TrackingID, s.SenderName, s.ReceiverName,
+             s.ReceiverAddress, s.Status, s.Weight, s.CreatedAt, s.ArchivedAt
+      FROM Shipments s
+      ${whereClause}
+      ORDER BY s.ArchivedAt DESC
+      OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
+    `);
+
+    return res.status(200).json({
+      success: true,
+      data: result.recordset,
+    });
+  } catch (error) {
+    console.error('Get archived shipments error:', error);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// PUT /api/admin/shipments/archive-old — 3 month purane archive karo
+const archiveOldShipments = async (req, res) => {
+  try {
+    const pool = getPool();
+    const result = await pool.request().query(`
+      UPDATE Shipments
+      SET IsArchived = 1, ArchivedAt = GETDATE()
+      WHERE IsArchived = 0
+        AND CreatedAt < DATEADD(MONTH, -3, GETDATE())
+    `);
+
+    return res.status(200).json({
+      success: true,
+      message: `${result.rowsAffected[0]} shipments archived successfully.`,
+      count: result.rowsAffected[0],
+    });
+  } catch (error) {
+    console.error('Archive old shipments error:', error);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// DELETE /api/admin/shipments/delete-old-archived — 1 year purane archived permanently delete
+const deleteOldArchivedShipments = async (req, res) => {
+  try {
+    const pool = getPool();
+
+    // Pehle logs delete karo (FK constraint ke wajah se)
+    await pool.request().query(`
+      DELETE FROM ShipmentLogs
+      WHERE ShipmentID IN (
+        SELECT ShipmentID FROM Shipments
+        WHERE IsArchived = 1
+          AND ArchivedAt < DATEADD(YEAR, -1, GETDATE())
+      )
+    `);
+
+    // Phir shipments delete karo
+    const result = await pool.request().query(`
+      DELETE FROM Shipments
+      WHERE IsArchived = 1
+        AND ArchivedAt < DATEADD(YEAR, -1, GETDATE())
+    `);
+
+    return res.status(200).json({
+      success: true,
+      message: `${result.rowsAffected[0]} old archived shipments permanently deleted.`,
+      count: result.rowsAffected[0],
+    });
+  } catch (error) {
+    console.error('Delete old archived error:', error);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// DELETE /api/admin/shipments/archived/:id — Single archived shipment permanently delete
+const deleteSingleArchivedShipment = async (req, res) => {
+  const { id } = req.params;
+  try {
+    const pool = getPool();
+
+    // Check karo ki archived hai ya nahi
+    const check = await pool.request()
+      .input('id', sql.Int, id)
+      .query('SELECT ShipmentID, IsArchived FROM Shipments WHERE ShipmentID = @id');
+
+    if (!check.recordset.length)
+      return res.status(404).json({ success: false, message: 'Shipment not found.' });
+
+    if (!check.recordset[0].IsArchived)
+      return res.status(400).json({ success: false, message: 'Sirf archived shipments delete ho sakte hain.' });
+
+    // Logs delete karo pehle
+    await pool.request()
+      .input('id', sql.Int, id)
+      .query('DELETE FROM ShipmentLogs WHERE ShipmentID = @id');
+
+    // Shipment delete karo
+    await pool.request()
+      .input('id', sql.Int, id)
+      .query('DELETE FROM Shipments WHERE ShipmentID = @id');
+
+    return res.status(200).json({ success: true, message: 'Shipment permanently deleted.' });
+  } catch (error) {
+    console.error('Delete single archived error:', error);
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
+// DELETE /api/admin/shipments/:id — Direct delete
+const deleteShipment = async (req, res) => {
+  const { id } = req.params;
+  try {
+    const pool = getPool();
+    await pool.request()
+      .input('id', sql.Int, id)
+      .query('DELETE FROM ShipmentLogs WHERE ShipmentID = @id');
+    await pool.request()
+      .input('id', sql.Int, id)
+      .query('DELETE FROM Shipments WHERE ShipmentID = @id');
+    return res.status(200).json({ success: true, message: 'Shipment deleted.' });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Server error.' });
+  }
+};
+
 // POST /api/admin/shipments - Create shipment
-// Tracking ID format: PPUL + YYYYMMDD + random 5 alphanumeric  e.g. PPUL2024052882A3X
 const createShipment = async (req, res) => {
   const { senderName, senderPhone, senderAddress, receiverName, receiverPhone, receiverAddress, weight, description } = req.body;
   const adminId = req.user.id;
@@ -125,7 +276,6 @@ const createShipment = async (req, res) => {
   try {
     const pool = getPool();
 
-    // Generate unique TrackingID: PPUL + YYYYMMDD + 5 random alphanumeric
     let trackingId;
     let unique = false;
     let attempts = 0;
@@ -188,7 +338,6 @@ const createShipment = async (req, res) => {
 
 // ---- STAFF MANAGEMENT ----
 
-// GET /api/admin/staff
 const getAllStaff = async (req, res) => {
   try {
     const pool = getPool();
@@ -202,7 +351,6 @@ const getAllStaff = async (req, res) => {
   }
 };
 
-// POST /api/admin/staff
 const createStaff = async (req, res) => {
   const { name, email, password, phone, department, location } = req.body;
   const adminId = req.user.id;
@@ -231,7 +379,7 @@ const createStaff = async (req, res) => {
       .input('phone',      sql.NVarChar, phone || '')
       .input('department', sql.NVarChar, department || '')
       .input('adminId',    sql.Int,      adminId)
-      .input('location', sql.NVarChar, location || '')
+      .input('location',   sql.NVarChar, location || '')
       .query(`
         INSERT INTO Staff (StaffCode, Name, Email, Password, Phone, Department, location, CreatedBy)
         VALUES (@staffCode, @name, @email, @password, @phone, @department, @location, @adminId)
@@ -244,22 +392,18 @@ const createStaff = async (req, res) => {
   }
 };
 
-// PUT /api/admin/staff/:id  - Edit staff details
 const updateStaff = async (req, res) => {
   const { id } = req.params;
   const { name, email, phone, department, password, location } = req.body;
 
   try {
     const pool = getPool();
-
-    // Check if staff exists
     const exists = await pool.request()
       .input('id', sql.Int, id)
       .query('SELECT StaffID FROM Staff WHERE StaffID = @id');
     if (!exists.recordset.length)
       return res.status(404).json({ success: false, message: 'Staff not found.' });
 
-    // If email changed, check duplicate
     if (email) {
       const dup = await pool.request()
         .input('email', sql.NVarChar, email.trim().toLowerCase())
@@ -269,7 +413,6 @@ const updateStaff = async (req, res) => {
         return res.status(400).json({ success: false, message: 'Email already in use by another staff.' });
     }
 
-    // Build dynamic update
     let setClauses = [];
     const request = pool.request().input('id', sql.Int, id);
 
@@ -277,7 +420,7 @@ const updateStaff = async (req, res) => {
     if (email)      { setClauses.push('Email = @email');           request.input('email',      sql.NVarChar, email.trim().toLowerCase()); }
     if (phone)      { setClauses.push('Phone = @phone');           request.input('phone',      sql.NVarChar, phone); }
     if (department) { setClauses.push('Department = @department'); request.input('department', sql.NVarChar, department); }
-    if (location) { setClauses.push('location = @location'); request.input('location', sql.NVarChar, location); }
+    if (location)   { setClauses.push('location = @location');     request.input('location',   sql.NVarChar, location); }
     if (password) {
       const hashed = await bcrypt.hash(password, 10);
       setClauses.push('Password = @password');
@@ -297,19 +440,16 @@ const updateStaff = async (req, res) => {
   }
 };
 
-// DELETE /api/admin/staff/:id
 const deleteStaff = async (req, res) => {
   const { id } = req.params;
   try {
     const pool = getPool();
-
     const exists = await pool.request()
       .input('id', sql.Int, id)
       .query('SELECT StaffID FROM Staff WHERE StaffID = @id');
     if (!exists.recordset.length)
       return res.status(404).json({ success: false, message: 'Staff not found.' });
 
-    // Soft delete — IsActive = 0 (hard delete risks FK constraint on ShipmentLogs)
     await pool.request()
       .input('id', sql.Int, id)
       .query('UPDATE Staff SET IsActive = 0, UpdatedAt = GETDATE() WHERE StaffID = @id');
@@ -321,7 +461,6 @@ const deleteStaff = async (req, res) => {
   }
 };
 
-// PUT /api/admin/staff/:id/toggle
 const toggleStaffStatus = async (req, res) => {
   const { id } = req.params;
   try {
@@ -338,4 +477,5 @@ const toggleStaffStatus = async (req, res) => {
 module.exports = {
   adminLogin, getDashboard, getAllShipments, createShipment,
   getAllStaff, createStaff, updateStaff, deleteStaff, toggleStaffStatus,
+  getArchivedShipments, archiveOldShipments, deleteOldArchivedShipments, deleteSingleArchivedShipment, deleteShipment,
 };

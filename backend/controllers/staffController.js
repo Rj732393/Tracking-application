@@ -97,7 +97,7 @@ const updateShipmentStatus = async (req, res) => {
   const { status, remarks } = req.body;
   const staffId = req.user.id;
 
-  const validStatuses = ['Shipment Received', 'In Transit', 'Out for Delivery', 'Delivered', 'Failed Delivery', 'Returned'];
+  const validStatuses = ['Shipment Received', 'In Transit', 'Shipment Received at Warehouse', 'Out for Delivery', 'Delivered', 'Failed Delivery', 'Returned'];
   if (!status || !validStatuses.includes(status)) {
     return res.status(400).json({ success: false, message: 'Invalid status value.' });
   }

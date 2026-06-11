@@ -3,12 +3,13 @@ import React, { useState } from 'react';
 import { trackShipment } from '../utils/api';
 import { Search, Package, CheckCircle, Clock, Truck, MapPin } from 'lucide-react';
 
-const STATUS_STEPS = ['Shipment Received', 'In Transit', 'Out for Delivery', 'Delivered'];
+const STATUS_STEPS = ['Shipment Received', 'In Transit', 'Shipment Received at Warehouse', 'Out for Delivery', 'Delivered'];
 
 const getStatusBadge = (status) => {
   const map = {
     'Shipment Received': 'badge-received',
     'In Transit': 'badge-transit',
+    'Shipment Received at Warehouse': 'badge-warehouse',
     'Out for Delivery': 'badge-out',
     'Delivered': 'badge-delivered',
     'Failed Delivery': 'badge-failed',

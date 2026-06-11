@@ -10,13 +10,14 @@ import {
 import { Search, LogOut, Package, RefreshCw, Copy, CheckCircle, XCircle, Zap, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 const STATUS_OPTIONS = [
-  'Shipment Received', 'In Transit', 'Out for Delivery',
+  'Shipment Received', 'In Transit', 'Shipment Received at Warehouse', 'Out for Delivery',
   'Delivered', 'Failed Delivery', 'Returned',
 ];
 
 const badgeClass = (status) => {
   const map = {
-    'Shipment Received': 'badge-received', 'In Transit': 'badge-transit',
+    'Shipment Received': 'badge-received', 'In Transit': 'badge-transit', 
+    'Shipment Received at Warehouse' : 'badge-warehouse',
     'Out for Delivery': 'badge-out', 'Delivered': 'badge-delivered',
     'Failed Delivery': 'badge-failed', 'Returned': 'badge-returned',
   };

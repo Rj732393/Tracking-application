@@ -6,11 +6,19 @@ import {
   adminGetDashboard, adminGetShipments, adminCreateShipment,
   adminGetStaff, adminCreateStaff, adminUpdateStaff, adminDeleteStaff, adminToggleStaff
 } from '../utils/api';
-import { Shield, Package, Users, LayoutDashboard, LogOut, Plus, RefreshCw, Edit2, Trash2, X, Save } from 'lucide-react';
+import { Shield, Package, Users, LayoutDashboard, LogOut, Plus, RefreshCw, Edit2, Trash2, X, Save, Archive, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
+import axios from 'axios';
+
+const API = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const authHeader = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('adminToken')}` } });
 
 const badgeClass = (status) => {
-  const map = { 'Shipment Received': 'badge-received', 'In Transit': 'badge-transit', 'Out for Delivery': 'badge-out', 'Delivered': 'badge-delivered', 'Failed Delivery': 'badge-failed', 'Returned': 'badge-returned' };
+  const map = {
+    'Shipment Received': 'badge-received', 'In Transit': 'badge-transit',
+    'Shipment Received at Warehouse': 'badge-warehouse', 'Out for Delivery': 'badge-out',
+    'Delivered': 'badge-delivered', 'Failed Delivery': 'badge-failed', 'Returned': 'badge-returned',
+  };
   return map[status] || 'badge-received';
 };
 
@@ -60,9 +68,12 @@ const DashboardView = ({ stats }) => (
 
 // ── Shipments ───────────────────────────────────────────────────────────────
 const ShipmentsView = () => {
-  const [shipments, setShipments] = useState([]);
-  const [loading, setLoading]     = useState(true);
-  const [showForm, setShowForm]   = useState(false);
+  const [shipments, setShipments]           = useState([]);
+  const [archivedShipments, setArchived]    = useState([]);
+  const [loading, setLoading]               = useState(true);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [showArchived, setShowArchived]     = useState(false);
+  const [showForm, setShowForm]             = useState(false);
   const [form, setForm] = useState({
     senderName: '', senderPhone: '', senderAddress: '',
     receiverName: '', receiverPhone: '', receiverAddress: '',
@@ -76,7 +87,18 @@ const ShipmentsView = () => {
     catch { toast.error('Failed to load shipments.'); }
     finally { setLoading(false); }
   };
+
+  const fetchArchived = async () => {
+    setArchiveLoading(true);
+    try {
+      const res = await axios.get(`${API}/admin/shipments/archived?limit=50`, authHeader());
+      setArchived(res.data.data);
+    } catch { toast.error('Archived shipments load nahi hue.'); }
+    finally { setArchiveLoading(false); }
+  };
+
   useEffect(() => { fetchShipments(); }, []);
+  useEffect(() => { if (showArchived) fetchArchived(); }, [showArchived]);
 
   const handleCreate = async (e) => {
     e.preventDefault(); setSubmitting(true);
@@ -90,16 +112,61 @@ const ShipmentsView = () => {
     finally { setSubmitting(false); }
   };
 
+  // 3 month purane archive karo
+  const handleArchiveOld = async () => {
+    if (!window.confirm('All 3 month old shipment will archived. Confirm?')) return;
+    try {
+      const res = await axios.put(`${API}/admin/shipments/archive-old`, {}, authHeader());
+      toast.success(res.data.message);
+      fetchShipments();
+    } catch { toast.error('Archive nahi hua.'); }
+  };
+
+  // 1 year purane archived permanently delete
+  const handleDeleteOldArchived = async () => {
+    if (!window.confirm('Archived shipments older than one year will be permanently deleted. This action cannot be undone! Confirm?')) return;
+    try {
+      const res = await axios.delete(`${API}/admin/shipments/delete-old-archived`, authHeader());
+      toast.success(res.data.message);
+      fetchArchived();
+    } catch { toast.error('Delete nahi hua.'); }
+  };
+
+  // Single archived delete
+  const handleDeleteSingle = async (id, trackingId) => {
+    if (!window.confirm(`${trackingId} ko permanently delete karna chahte hain?`)) return;
+    try {
+      await axios.delete(`${API}/admin/shipments/archived/${id}`, authHeader());
+      toast.success('Shipment permanently deleted.');
+      fetchArchived();
+    } catch (err) { toast.error(err.response?.data?.message || 'Delete nahi hua.'); }
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <h2 style={{ fontWeight: 800, fontSize: 24 }}>Shipment Management</h2>
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn btn-outline btn-sm" onClick={fetchShipments}><RefreshCw size={14} /> Refresh</button>
+          <button
+            className="btn btn-sm"
+            style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D' }}
+            onClick={handleArchiveOld}
+          >
+            <Archive size={14} /> Archive 3 Month old Shipment
+          </button>
+          <button
+            className="btn btn-sm"
+            style={{ background: showArchived ? '#7C3AED' : '#F3F4F6', color: showArchived ? 'white' : '#374151', border: '1px solid #E5E7EB' }}
+            onClick={() => setShowArchived(!showArchived)}
+          >
+            📦 {showArchived ? 'Active Shipments' : 'Archived Dekho'}
+          </button>
           <button className="btn btn-purple btn-sm" onClick={() => setShowForm(!showForm)}><Plus size={14} /> New Shipment</button>
         </div>
       </div>
 
+      {/* Create Form */}
       {showForm && (
         <div className="card" style={{ marginBottom: 24 }}>
           <h3 style={{ fontWeight: 700, marginBottom: 16 }}>Create New Shipment</h3>
@@ -128,40 +195,117 @@ const ShipmentsView = () => {
         </div>
       )}
 
-      <div className="card">
-        {loading ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><div className="spinner" /></div>
-        ) : (
-          <div className="table-wrapper">
-            <table>
-              <thead><tr><th>Tracking ID</th><th>Sender</th><th>Receiver</th><th>Status</th><th>Date</th></tr></thead>
-              <tbody>
-                {shipments.map((s) => (
-                  <tr key={s.ShipmentID}>
-                    <td style={{ fontFamily: 'JetBrains Mono, monospace', color: '#7C3AED', fontWeight: 700 }}>{s.TrackingID}</td>
-                    <td>{s.SenderName}</td>
-                    <td><div>{s.ReceiverName}</div><div style={{ fontSize: 12, color: '#9CA3AF' }}>{s.ReceiverAddress}</div></td>
-                    <td><span className={`badge ${badgeClass(s.Status)}`}>{s.Status}</span></td>
-                    <td style={{ color: '#6B7280', fontSize: 13 }}>{new Date(s.CreatedAt).toLocaleDateString('en-IN')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {/* ── ACTIVE SHIPMENTS TABLE ── */}
+      {!showArchived && (
+        <div className="card">
+          {loading ? (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><div className="spinner" /></div>
+          ) : (
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr><th>Tracking ID</th><th>Sender</th><th>Receiver</th><th>Status</th><th>Last Updated By</th><th>Date</th></tr>
+                </thead>
+                <tbody>
+                  {shipments.map((s) => (
+                    <tr key={s.ShipmentID}>
+                      <td style={{ fontFamily: 'JetBrains Mono, monospace', color: '#7C3AED', fontWeight: 700 }}>{s.TrackingID}</td>
+                      <td>{s.SenderName}</td>
+                      <td>
+                        <div>{s.ReceiverName}</div>
+                        <div style={{ fontSize: 12, color: '#9CA3AF' }}>{s.ReceiverAddress}</div>
+                      </td>
+                      <td><span className={`badge ${badgeClass(s.Status)}`}>{s.Status}</span></td>
+                      <td>
+                        {s.LastUpdatedByStaff ? (
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 13, color: '#111827' }}>👤 {s.LastUpdatedByStaff}</div>
+                            <div style={{ fontSize: 11, color: '#9CA3AF' }}>
+                              {new Date(s.LastUpdatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+                            </div>
+                          </div>
+                        ) : (
+                          <span style={{ color: '#9CA3AF', fontSize: 12 }}>—</span>
+                        )}
+                      </td>
+                      <td style={{ color: '#6B7280', fontSize: 13 }}>{new Date(s.CreatedAt).toLocaleDateString('en-IN')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── ARCHIVED SHIPMENTS TABLE ── */}
+      {showArchived && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <h3 style={{ fontWeight: 700, fontSize: 16 }}>📦 Archived Shipments</h3>
+            <button
+              className="btn btn-sm"
+              style={{ background: '#FEE2E2', color: '#991B1B', border: '1px solid #FCA5A5', display: 'flex', alignItems: 'center', gap: 6 }}
+              onClick={handleDeleteOldArchived}
+            >
+              <AlertTriangle size={13} /> Permanently Delete All
+            </button>
           </div>
-        )}
-      </div>
+
+          {archiveLoading ? (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><div className="spinner" /></div>
+          ) : archivedShipments.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: 40, color: '#9CA3AF' }}>
+              <Archive size={40} style={{ marginBottom: 12, opacity: 0.4 }} />
+              <p>Koi archived shipment nahi hai.</p>
+            </div>
+          ) : (
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr><th>Tracking ID</th><th>Receiver</th><th>Status</th><th>Created</th><th>Archived On</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {archivedShipments.map((s) => (
+                    <tr key={s.ShipmentID} style={{ background: '#FAFAFA' }}>
+                      <td style={{ fontFamily: 'JetBrains Mono, monospace', color: '#9CA3AF', fontWeight: 700 }}>{s.TrackingID}</td>
+                      <td>
+                        <div style={{ color: '#6B7280' }}>{s.ReceiverName}</div>
+                        <div style={{ fontSize: 12, color: '#9CA3AF' }}>{s.ReceiverAddress}</div>
+                      </td>
+                      <td><span className={`badge ${badgeClass(s.Status)}`}>{s.Status}</span></td>
+                      <td style={{ color: '#6B7280', fontSize: 13 }}>{new Date(s.CreatedAt).toLocaleDateString('en-IN')}</td>
+                      <td style={{ color: '#D97706', fontSize: 13 }}>{new Date(s.ArchivedAt).toLocaleDateString('en-IN')}</td>
+                      <td>
+                        <button
+                          className="btn btn-sm"
+                          style={{ background: '#FEE2E2', color: '#EF4444', border: '1px solid #FCA5A5', padding: '4px 10px' }}
+                          onClick={() => handleDeleteSingle(s.ShipmentID, s.TrackingID)}
+                          title="Permanently Delete"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
 
 // ── Staff Management ────────────────────────────────────────────────────────
 const StaffView = () => {
-  const [staff, setStaff]         = useState([]);
-  const [loading, setLoading]     = useState(true);
-  const [showForm, setShowForm]   = useState(false);
-  const [editingStaff, setEditingStaff] = useState(null); // staff object being edited
-  const [form, setForm] = useState({ name: '', email: '', password: '', phone: '', department: '', location: '' });
-  const [editForm, setEditForm]   = useState({ name: '', email: '', phone: '', department: '', password: '', location: ''  });
+  const [staff, setStaff]               = useState([]);
+  const [loading, setLoading]           = useState(true);
+  const [showForm, setShowForm]         = useState(false);
+  const [editingStaff, setEditingStaff] = useState(null);
+  const [form, setForm]     = useState({ name: '', email: '', password: '', phone: '', department: '', location: '' });
+  const [editForm, setEditForm] = useState({ name: '', email: '', phone: '', department: '', password: '', location: '' });
   const [submitting, setSubmitting] = useState(false);
 
   const fetchStaff = async () => {
@@ -178,22 +322,20 @@ const StaffView = () => {
       const res = await adminCreateStaff(form);
       toast.success(`Staff created! Code: ${res.data.staffCode}`);
       setShowForm(false);
-      setForm({ name: '', email: '', password: '', phone: '', department: '', location: ''  });
+      setForm({ name: '', email: '', password: '', phone: '', department: '', location: '' });
       fetchStaff();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to create.'); }
     finally { setSubmitting(false); }
   };
 
-  // Open edit modal
   const openEdit = (s) => {
     setEditingStaff(s);
-    setEditForm({ name: s.Name, email: s.Email, phone: s.Phone || '', department: s.Department || '', password: '', location: s.location || ''  });
+    setEditForm({ name: s.Name, email: s.Email, phone: s.Phone || '', department: s.Department || '', password: '', location: s.location || '' });
   };
 
   const handleUpdate = async (e) => {
     e.preventDefault(); setSubmitting(true);
     try {
-      // Only send password if filled
       const payload = { ...editForm };
       if (!payload.password) delete payload.password;
       await adminUpdateStaff(editingStaff.StaffID, payload);
@@ -225,7 +367,6 @@ const StaffView = () => {
         <button className="btn btn-purple btn-sm" onClick={() => setShowForm(!showForm)}><Plus size={14} /> Add Staff</button>
       </div>
 
-      {/* Add Staff Form */}
       {showForm && (
         <div className="card" style={{ marginBottom: 24 }}>
           <h3 style={{ fontWeight: 700, marginBottom: 16 }}>Add New Staff Member</h3>
@@ -246,7 +387,6 @@ const StaffView = () => {
         </div>
       )}
 
-      {/* Edit Staff Modal */}
       {editingStaff && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div className="card" style={{ width: 480, maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto', position: 'relative' }}>
@@ -278,7 +418,6 @@ const StaffView = () => {
         </div>
       )}
 
-      {/* Staff Table */}
       <div className="card">
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><div className="spinner" /></div>
@@ -302,30 +441,13 @@ const StaffView = () => {
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 6 }}>
-                        {/* Edit */}
-                        <button
-                          className="btn btn-sm btn-outline"
-                          onClick={() => openEdit(s)}
-                          style={{ padding: '4px 10px', color: '#2563EB', borderColor: '#2563EB' }}
-                          title="Edit"
-                        >
+                        <button className="btn btn-sm btn-outline" onClick={() => openEdit(s)} style={{ padding: '4px 10px', color: '#2563EB', borderColor: '#2563EB' }} title="Edit">
                           <Edit2 size={13} />
                         </button>
-                        {/* Enable / Disable */}
-                        <button
-                          className={`btn btn-sm ${s.IsActive ? 'btn-danger' : 'btn-success'}`}
-                          onClick={() => handleToggle(s.StaffID)}
-                          style={{ padding: '4px 10px' }}
-                        >
+                        <button className={`btn btn-sm ${s.IsActive ? 'btn-danger' : 'btn-success'}`} onClick={() => handleToggle(s.StaffID)} style={{ padding: '4px 10px' }}>
                           {s.IsActive ? 'Disable' : 'Enable'}
                         </button>
-                        {/* Delete */}
-                        <button
-                          className="btn btn-sm btn-danger"
-                          onClick={() => handleDelete(s)}
-                          style={{ padding: '4px 10px', background: '#FEF2F2', color: '#EF4444', borderColor: '#FCA5A5' }}
-                          title="Delete"
-                        >
+                        <button className="btn btn-sm btn-danger" onClick={() => handleDelete(s)} style={{ padding: '4px 10px', background: '#FEF2F2', color: '#EF4444', borderColor: '#FCA5A5' }} title="Delete">
                           <Trash2 size={13} />
                         </button>
                       </div>
@@ -359,9 +481,9 @@ export default function AdminDashboard() {
   };
 
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard',        icon: <LayoutDashboard size={16} /> },
-    { id: 'shipments', label: 'Shipments',         icon: <Package size={16} /> },
-    { id: 'staff',     label: 'Staff Management',  icon: <Users size={16} /> },
+    { id: 'dashboard', label: 'Dashboard',       icon: <LayoutDashboard size={16} /> },
+    { id: 'shipments', label: 'Shipments',        icon: <Package size={16} /> },
+    { id: 'staff',     label: 'Staff Management', icon: <Users size={16} /> },
   ];
 
   return (

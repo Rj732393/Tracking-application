@@ -79,8 +79,11 @@ body {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600;
 }
+
+
 .badge-received { background: #DBEAFE; color: #1D4ED8; }
 .badge-transit { background: #FEF3C7; color: #D97706; }
+.badge-warehouse { background: #DBEAFE; color: #1D4ED8; }
 .badge-out { background: #FEE2E2; color: #DC2626; }
 .badge-delivered { background: #DCFCE7; color: #16A34A; }
 .badge-failed { background: #FEE2E2; color: #DC2626; }
